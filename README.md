@@ -16,7 +16,7 @@ Python ilə yazılmış hibrid şifrələmə aləti. Fayl və mətnləri şifrə
 | Açarlar | RSA-3072 + Ed25519 + X25519, gizli açarlar parolla şifrələnmiş saxlanılır |
 | Fayl/mətn | AES-256-GCM, 64 KiB-lıq hissələrlə (böyük fayllar yaddaşı doldurmur), bir neçə alıcı |
 | İmza | Ed25519, göndərənin kim olduğunu və məzmunun dəyişmədiyini sübut edir |
-| Kontaktlar | Açıq kart idxalı, barmaq izi ilə təsdiq, açar dəyişəndə MITM xəbərdarlığı |
+| Kontaktlar | Açıq kart idxalı (fayl və ya mətni yapışdırmaqla), barmaq izi ilə təsdiq, açar dəyişəndə MITM xəbərdarlığı |
 | Chat | Rele server üzərindən real-time, forward secrecy, replay qorunması, uzunluğun gizlədilməsi |
 | Keçmiş | Bağlananda soruşur: şifrəli (.pye, yalnız sən açırsan) və ya açıq mətn (.txt) saxla |
 | Brauzer | `deadline`: eyni chat brauzerdə (WebCrypto), masaüstü proqramla qarşılıqlı yazışır |
@@ -76,6 +76,10 @@ Susmaya görə hər şifrələmə **imzalanır** və **özün üçün də** nüs
 2. "Qoşul" basır. Susmaya görə hamı ümumi `deadline` serverinə qoşulur; istəsən öz serverini işə sala bilərsən
    (`pyencrypt relay`).
 3. Qoşulanda proqramlar avtomatik açar mübadiləsi edir. Hər iki tərəfdə eyni **söhbət kodu** görünür.
+
+Bağlantı kəsiləndə (Wi-Fi dəyişdi, telefon arxa plana keçdi, server yeniləndi) proqram **özü yenidən qoşulur**
+və yeni şifrəli sessiya qurur. Hər 20 saniyədən bir kiçik "ping" göndərilir: cavab gəlməsə bağlantı ölü sayılır,
+server də ping-i kəsilən bağlantını ~1-2 dəqiqəyə bağlayır ki, kontaktlar səni yalançı "onlayn" görməsin.
 
 Server yalnız **bir-birini kontakt kimi əlavə edənləri** birləşdirir: yad adam sənə mesaj göndərə və ya onlayn
 olub-olmadığını görə bilmir.
@@ -171,7 +175,7 @@ base64 məlumatı tapacaqsan, yazdığın mətni tapmayacaqsan. (Brauzerdə: Dev
 pytest -q
 ```
 
-65 test: şifrələmə/açma, hissə sərhədləri, dəyişdirilmə, kəsilmə, yerdəyişmə, imza, MITM, replay, rele
+68 test: şifrələmə/açma, hissə sərhədləri, dəyişdirilmə, kəsilmə, yerdəyişmə, imza, MITM, replay, rele
 üzərindən uçdan-uca chat və s.
 
 ## Struktur

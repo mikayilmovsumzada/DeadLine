@@ -244,3 +244,98 @@ def test_relay_url_policy():
     for bad in ("ws://deadline.example.workers.dev/ws", "http://x", "deadline", "ws://192.168.1.5:8765"):
         with pytest.raises(ProtocolError):
             check_relay_url(bad)
+
+
+# ---------- bağlantının dayanıqlığı ----------
+
+def test_frozen_old_connection_does_not_block_new_login(ids):
+    """Donmuş köhnə bağlantı (məs. arxa plandakı telefon) yeni girişi gecikdirməməlidir."""
+    a, b, _ = ids
+
+    async def scenario():
+        server = await serve_relay("127.0.0.1", 0, verbose=False)
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        wa = await _raw_client(url, a)
+        await wa.send(json.dumps({"type": "watch", "ids": [b.card.relay_id]}))
+        frozen = await _raw_client(url, b)
+        await frozen.send(json.dumps({"type": "watch", "ids": [a.card.relay_id]}))
+        assert (await _recv(wa))["online"] is True
+        frozen.transport.pause_reading()  # close kadrına cavab vermir
+        t0 = asyncio.get_running_loop().time()
+        fresh = await _raw_client(url, b)
+        login_s = asyncio.get_running_loop().time() - t0
+        await fresh.send(json.dumps({"type": "watch", "ids": [a.card.relay_id]}))
+        seen = [await _recv(wa), await _recv(wa)]
+        await fresh.send(json.dumps({"type": "send", "to": a.card.relay_id, "data": {"type": "msg", "n": 0, "c": "AA=="}}))
+        got = await _recv(wa)
+        assert (await _recv(fresh))["type"] == "presence"  # yeni bağlantı Alice-i onlayn görür
+        await fresh.send('{"type":"ping"}')
+        pong = await _recv(fresh)
+        for w in (wa, fresh):
+            await w.close()
+        frozen.transport.abort()
+        server.close()
+        await server.wait_closed()
+        return login_s, seen, got, pong
+
+    login_s, seen, got, pong = asyncio.run(scenario())
+    assert login_s < 2
+    assert [m["online"] for m in seen] == [False, True]   # köhnə getdi, yenisi gəldi: son vəziyyət onlayn
+    assert got["type"] == "deliver" and got["from"] == b.card.relay_id
+    assert pong == {"type": "pong"}
+
+
+def test_client_reconnects_after_drop(tmp_path, ids):
+    a, b, _ = ids
+    book_a, book_b = ContactBook(tmp_path / "a"), ContactBook(tmp_path / "b")
+    book_a.add(b.card, verified=True)
+    book_b.add(a.card, verified=True)
+
+    async def scenario():
+        server = await serve_relay("127.0.0.1", 0, verbose=False)
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}"
+        ev_a, ev_b = [], []
+        ca = ChatClient(a, book_a, url, ev_a.append, reconnect=True)
+        cb = ChatClient(b, book_b, url, ev_b.append, reconnect=True)
+        ta, tb = asyncio.create_task(ca.run()), asyncio.create_task(cb.run())
+        await _wait(lambda: sum(e["kind"] == "session" for e in ev_b) == 1)
+        await ca.ws.close()  # Alice-in bağlantısı "kəsilir" (server tərəfi bağlanma kimi)
+        await _wait(lambda: sum(e["kind"] == "session" for e in ev_b) == 2, timeout=15)
+        await _wait(lambda: ca.connected.is_set())
+        await ca.send_text(b.card, "yenidən buradayam")
+        await _wait(lambda: any(e["kind"] == "message" and not e["mine"] for e in ev_b))
+        await ca.close()
+        await cb.close()
+        await asyncio.wait_for(asyncio.gather(ta, tb), 5)
+        server.close()
+        await server.wait_closed()
+        return ev_a, ev_b
+
+    ev_a, ev_b = asyncio.run(scenario())
+    states = [e.get("state") for e in ev_a if e["kind"] == "status"]
+    assert states[:3] == ["online", "reconnecting", "online"] and states[-1] == "offline"
+    assert [e["text"] for e in ev_b if e["kind"] == "message"] == ["yenidən buradayam"]
+
+
+def test_client_stop_while_connecting_is_immediate(tmp_path, ids):
+    """Server cavab vermirsə, 'Ayrıl' 10 saniyəlik gözləməni gözləmədən dayandırır."""
+    a, _, _ = ids
+
+    async def scenario():
+        silent = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)  # TCP qəbul edir, cavab vermir
+        url = f"ws://127.0.0.1:{silent.sockets[0].getsockname()[1]}"
+        events = []
+        c = ChatClient(a, ContactBook(tmp_path / "a"), url, events.append, reconnect=True)
+        task = asyncio.create_task(c.run())
+        await asyncio.sleep(0.5)
+        t0 = asyncio.get_running_loop().time()
+        await c.close()
+        await asyncio.wait_for(task, 3)
+        took = asyncio.get_running_loop().time() - t0
+        silent.close()
+        return took, events
+
+    took, events = asyncio.run(scenario())
+    assert took < 1
+    assert events[-1] == {"kind": "status", "text": "Bağlantı kəsildi", "state": "offline"}

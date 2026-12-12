@@ -2,6 +2,9 @@
 // Protokol Python versiyası ilə eynidir: pyencrypt/chat/relay.py.
 //
 // Server mesajların içini oxuya bilmir (uçdan-uca şifrələmə) və heç nə loga yazmır.
+// Ürək döyüntüsü: klient hər 20 san. {"type":"ping"} göndərir, Cloudflare özü {"type":"pong"} cavabı verir
+// (Durable Object oyanmır). Ping göndərməyi dayandıran (donmuş/itmiş) bağlantı bağlanır ki, kontaktlar onu
+// yalançı "onlayn" görməsin.
 // Qorunmalar: Ed25519 challenge ilə giriş, qarşılıqlı kontakt qaydası (yad adam nə mesaj göndərə,
 // nə də onlayn olub-olmadığını görə bilir), ölçü/sürət/qoşulma limitləri.
 
@@ -11,6 +14,10 @@ import { b64decode, b64encode, checkCard, concat } from "./card.ts";
 const RELAY_CONTEXT = new TextEncoder().encode("pyencrypt-relay-v1|");
 const MAX_FRAME = 64 * 1024;
 const AUTH_TIMEOUT_MS = 10_000;
+const IDLE_MS = 70_000; // 20 san.-lik pinglərdən 3-ü gəlməsə bağlantı ölü sayılır
+const SWEEP_MS = 30_000;
+const PING = '{"type":"ping"}';
+const PONG = '{"type":"pong"}';
 const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 10_000;
 const MAX_WATCH = 200;
@@ -26,6 +33,7 @@ interface Attachment {
 }
 
 const att = (ws: WebSocket) => ws.deserializeAttachment() as Attachment | null;
+const isOpen = (ws: WebSocket) => ws.readyState === WebSocket.OPEN;
 
 function send(ws: WebSocket, obj: unknown) {
 	try {
@@ -50,14 +58,22 @@ export class Relay extends DurableObject {
 
 	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env as never);
-		// Yuxudan (hibernation) oyananda yaddaşdakı cədvəlləri bərpa et
+		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
+		// Yuxudan (hibernation) oyananda yaddaşdakı cədvəlləri bərpa et.
+		// Bağlanmaqda olan köhnə socket-lər nəzərə alınmır: əks halda mesajlar ölü bağlantıya gedər,
+		// o bağlananda isə kontakt səhvən "oflayn" görünərdi.
 		ctx.blockConcurrencyWhile(async () => {
+			const since = new Map<string, number>();
 			for (const ws of ctx.getWebSockets()) {
 				const a = att(ws);
-				if (!a?.id) continue;
+				if (!a?.id || !isOpen(ws)) continue;
+				if ((since.get(a.id) ?? -1) > a.t) continue;
+				since.set(a.id, a.t);
 				this.clients.set(a.id, ws);
-				const saved = await ctx.storage.get<string[]>(`w:${a.id}`);
-				this.watching.set(a.id, new Set(saved ?? []));
+			}
+			for (const id of this.clients.keys()) {
+				const saved = await ctx.storage.get<string[]>(`w:${id}`);
+				this.watching.set(id, new Set(saved ?? []));
 			}
 		});
 	}
@@ -71,27 +87,43 @@ export class Relay extends DurableObject {
 		if (ws) send(ws, { type: "presence", id: about, online });
 	}
 
-	private sweep() {
+	/** Girişi gecikən və ürək döyüntüsü kəsilən bağlantıları bağlayır. Açıq bağlantı qalıbsa true. */
+	private async sweep() {
 		const now = Date.now();
-		let pending = false;
+		let alive = false;
 		for (const ws of this.ctx.getWebSockets()) {
 			const a = att(ws);
-			if (a && !a.id) {
+			if (!a || !isOpen(ws)) continue;
+			if (!a.id) {
 				if (now - a.t > AUTH_TIMEOUT_MS) close(ws, 4001, "auth timeout");
-				else pending = true;
+				else alive = true;
+				continue;
 			}
+			// Köhnə masaüstü versiyası ping göndərmir: onu yalnız ping göndərməyə başlayıbsa yoxlayırıq
+			const last = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+			if (last && now - last.getTime() > IDLE_MS) {
+				await this.cleanup(ws);
+				close(ws, 4002, "heartbeat timeout");
+				continue;
+			}
+			alive = true;
 		}
-		return pending;
+		return alive;
+	}
+
+	private async ensureAlarm(ms: number) {
+		const at = await this.ctx.storage.getAlarm();
+		if (at === null || at > Date.now() + ms) await this.ctx.storage.setAlarm(Date.now() + ms);
 	}
 
 	async alarm() {
-		if (this.sweep()) await this.ctx.storage.setAlarm(Date.now() + AUTH_TIMEOUT_MS);
+		if (await this.sweep()) await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
 	}
 
 	async fetch(request: Request): Promise<Response> {
-		this.sweep();
+		await this.sweep();
 		const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-		const sockets = this.ctx.getWebSockets();
+		const sockets = this.ctx.getWebSockets().filter(isOpen);
 		const fromIp = sockets.filter((ws) => att(ws)?.ip === ip).length;
 		if (sockets.length >= MAX_CLIENTS || fromIp >= MAX_PER_IP) {
 			return new Response("Server məşğuldur", { status: 503 });
@@ -102,7 +134,7 @@ export class Relay extends DurableObject {
 		const nonce = b64encode(crypto.getRandomValues(new Uint8Array(32)));
 		server.serializeAttachment({ id: null, nonce, ip, t: Date.now() } satisfies Attachment);
 		send(server, { type: "challenge", nonce });
-		await this.ctx.storage.setAlarm(Date.now() + AUTH_TIMEOUT_MS + 500);
+		await this.ensureAlarm(AUTH_TIMEOUT_MS + 500);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -204,6 +236,11 @@ export class Relay extends DurableObject {
 		const a = att(ws);
 		if (!a?.id || this.clients.get(a.id) !== ws) return;
 		const peers = [...(this.watching.get(a.id) ?? [])].filter((t) => this.mutual(a.id!, t));
+		try {
+			ws.serializeAttachment({ ...a, id: null } satisfies Attachment); // bərpada bu socket artıq sayılmasın
+		} catch {
+			// socket artıq bağlıdır
+		}
 		this.clients.delete(a.id);
 		this.watching.delete(a.id);
 		await this.ctx.storage.delete(`w:${a.id}`);
@@ -212,6 +249,7 @@ export class Relay extends DurableObject {
 
 	async webSocketClose(ws: WebSocket) {
 		await this.cleanup(ws);
+		close(ws, 1000, "bye");
 	}
 
 	async webSocketError(ws: WebSocket) {

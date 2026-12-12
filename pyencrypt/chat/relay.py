@@ -124,7 +124,10 @@ class Relay:
             return
         old = self.clients.get(cid)
         if old is not None:
-            await old.close(4000, "replaced by new connection")
+            # Köhnə bağlantı (məs. donmuş telefon) dərhal əvəz olunur; onun bağlanmasını gözləmirik,
+            # əks halda yeni giriş klientin gözləmə müddətini keçə bilər.
+            await self._drop(cid, old)
+            asyncio.create_task(old.close(4000, "replaced by new connection"))
         self.clients[cid] = ws
         self.watching[cid] = set()
         self.log(f"qoşuldu {cid[:8]}… | aktiv: {len(self.clients)}")
@@ -143,7 +146,9 @@ class Relay:
                 except (ValueError, KeyError, TypeError):
                     await self._send(ws, {"type": "error", "code": "bad_request"})
                     continue
-                if kind == "watch" and isinstance(msg.get("ids"), list):
+                if kind == "ping":
+                    await self._send(ws, {"type": "pong"})
+                elif kind == "watch" and isinstance(msg.get("ids"), list):
                     await self._on_watch(cid, msg["ids"])
                 elif kind == "send":
                     to, data = msg.get("to"), msg.get("data")
@@ -161,13 +166,18 @@ class Relay:
         except ConnectionClosed:
             pass
         finally:
-            if self.clients.get(cid) is ws:
-                peers = [t for t in self.watching.get(cid, ()) if self.mutual(cid, t)]
-                del self.clients[cid]
-                self.watching.pop(cid, None)
-                self.log(f"ayrıldı {cid[:8]}… | aktiv: {len(self.clients)}")
-                for t in peers:
-                    await self._presence(t, cid, False)
+            await self._drop(cid, ws)
+
+    async def _drop(self, cid: str, ws: ServerConnection):
+        """Bağlantını cədvəldən çıxarır və qarşılıqlı kontaktlara "oflayn" deyir (yalnız cari bağlantıdırsa)."""
+        if self.clients.get(cid) is not ws:
+            return
+        peers = [t for t in self.watching.get(cid, ()) if self.mutual(cid, t)]
+        del self.clients[cid]
+        self.watching.pop(cid, None)
+        self.log(f"ayrıldı {cid[:8]}… | aktiv: {len(self.clients)}")
+        for t in peers:
+            await self._presence(t, cid, False)
 
 
 async def serve_relay(host: str, port: int, ssl_context: ssl.SSLContext | None = None, verbose: bool = True,

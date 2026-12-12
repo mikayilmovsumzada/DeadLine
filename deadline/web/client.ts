@@ -2,17 +2,31 @@
 
 import { ChatSession, type Contact, type Identity, ProtocolError, signRelayChallenge, unb64 } from "./crypto.ts";
 
+export type ConnState = "connecting" | "online" | "reconnecting" | "offline";
+
 export type ChatEvent =
-	| { kind: "status"; connected: boolean; text: string }
+	| { kind: "status"; state: ConnState; text: string }
 	| { kind: "presence"; id: string; online: boolean }
 	| { kind: "session"; id: string; code: string }
 	| { kind: "wire"; id: string; direction: "in" | "out"; data: Record<string, unknown> }
 	| { kind: "message"; id: string; text: string; ts: number; mine: boolean }
 	| { kind: "error"; text: string; id?: string };
 
+const PING = '{"type":"ping"}'; // server bu mətnə avtomatik {"type":"pong"} cavabı verir
+const PING_EVERY_MS = 20_000;
+const PONG_WAIT_MS = 10_000;
+const OPEN_TIMEOUT_MS = 15_000;
+const BACKOFF_S = [1, 2, 4, 8, 15, 30];
+
 export class ChatClient {
 	private ws: WebSocket | null = null;
 	private authed = false;
+	private stopped = true;
+	private attempt = 0;
+	private retryTimer: ReturnType<typeof setTimeout> | undefined;
+	private openTimer: ReturnType<typeof setTimeout> | undefined;
+	private pingTimer: ReturnType<typeof setInterval> | undefined;
+	private pongTimer: ReturnType<typeof setTimeout> | undefined;
 	private sessions = new Map<string, ChatSession>();
 	private outbox = new Map<string, string[]>();
 	private queue: Promise<void> = Promise.resolve();
@@ -40,24 +54,95 @@ export class ChatClient {
 		return this.contacts().find((c) => c.id === id);
 	}
 
-	connect() {
-		const ws = new WebSocket(this.url);
+	/** Qoşulur və bağlantı kəsiləndə özü yenidən qoşulur (istifadəçi "Ayrıl" basana qədər). */
+	start() {
+		this.stopped = false;
+		this.attempt = 0;
+		this.open();
+	}
+
+	/** İstifadəçi ayrılır: bu klientdən artıq heç bir hadisə gəlmir. */
+	stop() {
+		this.stopped = true;
+		clearTimeout(this.retryTimer);
+		const ws = this.detach();
+		try {
+			ws?.close(1000);
+		} catch {
+			// artıq bağlıdır
+		}
+		this.emit({ kind: "status", state: "offline", text: "Oflayn" });
+	}
+
+	/** Səhifə yenidən görünəndə və ya internet qayıdanda: bağlantını dərhal yoxla. */
+	check() {
+		if (this.stopped) return;
+		if (!this.ws) {
+			clearTimeout(this.retryTimer);
+			this.open();
+		} else if (this.authed) this.ping(5_000);
+	}
+
+	private open() {
+		if (this.stopped) return;
+		let ws: WebSocket;
+		try {
+			ws = new WebSocket(this.url);
+		} catch {
+			return this.lost("Serverə qoşulmaq olmadı.");
+		}
 		this.ws = ws;
-		this.emit({ kind: "status", connected: false, text: "Qoşulur…" });
-		ws.onmessage = (ev) => this.enqueue(() => this.handle(ws, ev.data));
+		this.emit({ kind: "status", state: this.attempt ? "reconnecting" : "connecting", text: this.attempt ? "Yenidən qoşulur…" : "Qoşulur…" });
+		this.openTimer = setTimeout(() => this.ws === ws && !this.authed && this.lost("Server cavab vermir."), OPEN_TIMEOUT_MS);
+		ws.onmessage = (ev) => {
+			if (this.ws === ws) this.enqueue(() => this.handle(ws, ev.data));
+		};
 		ws.onclose = () => {
-			if (this.ws !== ws) return;
-			this.ws = null;
-			this.authed = false;
-			this.sessions.clear(); // sessiya açarları yaddaşdan atılır
-			this.outbox.clear();
-			this.online.clear();
-			this.emit({ kind: "status", connected: false, text: "Bağlantı kəsildi" });
+			if (this.ws === ws) this.lost("Bağlantı kəsildi.");
 		};
 	}
 
-	disconnect() {
-		this.ws?.close();
+	/** Cari socket-i ayırır və sessiya məlumatlarını silir. Köhnə socket-in hadisələri bundan sonra nəzərə alınmır. */
+	private detach() {
+		const ws = this.ws;
+		this.ws = null;
+		this.authed = false;
+		clearTimeout(this.openTimer);
+		clearInterval(this.pingTimer);
+		clearTimeout(this.pongTimer);
+		this.pongTimer = undefined;
+		this.sessions.clear(); // sessiya açarları yaddaşdan atılır
+		this.outbox.clear();
+		this.online.clear();
+		return ws;
+	}
+
+	private lost(reason: string) {
+		const ws = this.detach();
+		try {
+			ws?.close();
+		} catch {
+			// artıq bağlıdır
+		}
+		if (this.stopped) return;
+		const delay = BACKOFF_S[Math.min(this.attempt, BACKOFF_S.length - 1)];
+		this.attempt++;
+		this.emit({ kind: "status", state: "reconnecting", text: `${reason} ${delay} san. sonra yenidən qoşulur…` });
+		clearTimeout(this.retryTimer);
+		this.retryTimer = setTimeout(() => this.open(), delay * 1000);
+	}
+
+	private ping(wait = PONG_WAIT_MS) {
+		const ws = this.ws;
+		if (!ws || ws.readyState !== WebSocket.OPEN) return this.lost("Bağlantı kəsildi.");
+		try {
+			ws.send(PING);
+		} catch {
+			return this.lost("Bağlantı kəsildi.");
+		}
+		if (this.pongTimer === undefined) {
+			this.pongTimer = setTimeout(() => this.ws === ws && this.lost("Server cavab vermir."), wait);
+		}
 	}
 
 	watch() {
@@ -118,6 +203,11 @@ export class ChatClient {
 		} catch {
 			return;
 		}
+		if (msg.type === "pong") {
+			clearTimeout(this.pongTimer);
+			this.pongTimer = undefined;
+			return;
+		}
 		if (!this.authed) {
 			if (msg.type === "challenge") {
 				const sig = await signRelayChallenge(this.me, unb64(msg.nonce, 32));
@@ -128,10 +218,15 @@ export class ChatClient {
 					throw new ProtocolError("Server kimliyi təsdiqləmədi.");
 				}
 				this.authed = true;
-				this.emit({ kind: "status", connected: true, text: "Qoşulub" });
+				this.attempt = 0;
+				clearTimeout(this.openTimer);
+				this.pingTimer = setInterval(() => this.ping(), PING_EVERY_MS);
+				this.emit({ kind: "status", state: "online", text: "Qoşulub" });
 				this.watch();
 			} else if (msg.type === "error") {
+				// Giriş rədd olundusa təkrar cəhd mənasızdır
 				this.emit({ kind: "error", text: "Server girişi qəbul etmədi." });
+				this.stop();
 			}
 			return;
 		}

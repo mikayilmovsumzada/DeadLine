@@ -428,28 +428,50 @@ function formatWire(direction: "in" | "out", data: Record<string, unknown>) {
 
 function connect() {
 	const me = state.me!;
-	state.client = new ChatClient(me, () => [...state.contacts.values()].map((e) => e.contact), wsUrl(), onEvent);
-	state.client.connect();
+	// Hər klient yalnız öz hadisələrini göstərir: köhnə (ayrılmış) bağlantının gecikmiş "bağlandı"
+	// hadisəsi yeni bağlantını sıradan çıxara bilməz.
+	const client = new ChatClient(me, () => [...state.contacts.values()].map((e) => e.contact), wsUrl(), (e) => {
+		if (state.client === client) onEvent(e);
+	});
+	state.client = client;
 	refs.connect.textContent = "Ayrıl";
+	client.start();
+}
+
+function disconnect() {
+	const client = state.client;
+	state.client = null;
+	client?.stop();
+	showOffline();
+}
+
+function showOffline() {
+	refs.status.textContent = "● Oflayn";
+	refs.status.className = "status";
+	refs.connect.textContent = "Qoşul";
+	state.codes.clear();
+	renderContactList();
+	if (state.selected) defaultBanner();
 }
 
 function toggleConnection() {
-	if (state.client) {
-		state.client.disconnect();
-		state.client = null;
-		refs.connect.textContent = "Qoşul";
-	} else connect();
+	if (state.client) disconnect();
+	else connect();
 }
 
 function onEvent(e: ChatEvent) {
 	switch (e.kind) {
 		case "status": {
-			refs.status.textContent = `● ${e.connected ? (location.protocol === "https:" ? "Qoşulub (TLS)" : "Qoşulub") : e.text}`;
-			refs.status.className = `status ${e.connected ? "ok" : ""}`;
-			if (!e.connected && e.text === "Bağlantı kəsildi") {
-				state.codes.clear();
+			if (e.state === "offline") {
 				state.client = null;
-				refs.connect.textContent = "Qoşul";
+				showOffline();
+				break;
+			}
+			const online = e.state === "online";
+			refs.status.textContent = `● ${online ? (location.protocol === "https:" ? "Qoşulub (TLS)" : "Qoşulub") : e.text}`;
+			refs.status.className = `status ${online ? "ok" : "warn"}`;
+			if (!online) {
+				state.codes.clear();
 				renderContactList();
 				if (state.selected) defaultBanner();
 			}
@@ -533,8 +555,9 @@ async function saveHistory() {
 }
 
 function lock() {
-	state.client?.disconnect();
+	const client = state.client;
 	state.client = null;
+	client?.stop();
 	state.me = null;
 	state.history.clear();
 	state.wire.clear();
@@ -685,6 +708,13 @@ function buildContacts() {
 }
 
 // ---------------- başlanğıc ----------------
+
+// Telefonda brauzer arxa plana keçəndə bağlantı səssizcə ölə bilər: qayıdanda dərhal yoxla
+document.addEventListener("visibilitychange", () => {
+	if (document.visibilityState === "visible") state.client?.check();
+});
+window.addEventListener("online", () => state.client?.check());
+window.addEventListener("pageshow", () => state.client?.check());
 
 window.addEventListener("beforeunload", (e) => {
 	if (state.me && state.unsaved > 0) e.preventDefault(); // brauzer "səhifədən çıxılsın?" soruşur

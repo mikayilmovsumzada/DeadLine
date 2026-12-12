@@ -2,7 +2,7 @@
 Chat klienti: rele serverə qoşulur, kontaktlarla şifrəli sessiya qurur, mesaj göndərir/qəbul edir.
 
 Hadisələr (on_event-ə dict kimi ötürülür):
-    status    {"text"}                               qoşulma vəziyyəti
+    status    {"text", "state"}                      qoşulma vəziyyəti: online | reconnecting | offline
     presence  {"contact", "online"}                  kontakt onlayn/oflayn
     session   {"contact", "code"}                    şifrəli sessiya quruldu
     wire      {"contact", "direction", "data"}       şəbəkədən keçən xam (şifrəli) məlumat
@@ -31,6 +31,9 @@ from .relay import MAX_FRAME, RELAY_CONTEXT
 
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+PING = '{"type":"ping"}'  # deadline serveri bu dəqiq mətnə özü {"type":"pong"} cavabı verir
+PING_EVERY = 20
+BACKOFF = (1, 2, 4, 8, 15, 30)
 
 
 def check_relay_url(url: str) -> str:
@@ -45,8 +48,13 @@ def check_relay_url(url: str) -> str:
 
 
 class ChatClient:
-    def __init__(self, identity: Identity, contacts: ContactBook, url: str, on_event: Callable[[dict], None]):
+    def __init__(self, identity: Identity, contacts: ContactBook, url: str, on_event: Callable[[dict], None],
+                 reconnect: bool = False):
         self.identity, self.contacts, self.url, self._emit = identity, contacts, url, on_event
+        self.reconnect = reconnect  # bağlantı kəsiləndə özü yenidən qoşulsun (GUI üçün)
+        self._stopping = False
+        self._wake: asyncio.Event | None = None
+        self._task: asyncio.Task | None = None
         self.my_id = identity.card.relay_id
         self.ws = None
         self.connected = asyncio.Event()
@@ -63,14 +71,41 @@ class ChatClient:
     # ---------- qoşulma ----------
 
     async def run(self):
+        """Qoşulur; reconnect=True olduqda bağlantı kəsiləndə close() çağırılana qədər yenidən qoşulur."""
+        self._task = asyncio.current_task()
+        self._wake = asyncio.Event()
+        attempt = 0
+        try:
+            while not self._stopping:
+                result = await self._run_once()
+                if self._stopping or not self.reconnect or result == "fatal":
+                    break
+                attempt = 0 if result == "ok" else attempt + 1
+                delay = BACKOFF[min(attempt, len(BACKOFF) - 1)]
+                self.emit("status", text=f"Yenidən qoşulur… ({delay} san.)", state="reconnecting")
+                try:
+                    await asyncio.wait_for(self._wake.wait(), delay)
+                except asyncio.TimeoutError:
+                    pass
+        except asyncio.CancelledError:
+            pass  # qoşulma zamanı "Ayrıl" basıldı
+        finally:
+            self.emit("status", text="Bağlantı kəsildi", state="offline")
+
+    async def _run_once(self) -> str:
+        """Bir bağlantı. Nəticə: ok (giriş olmuşdu), failed (qoşulmaq olmadı), fatal (təkrar cəhd mənasızdır)."""
+        authed = False
+        pinger = None
         try:
             check_relay_url(self.url)
             async with connect(self.url, max_size=MAX_FRAME, open_timeout=10, proxy=None) as ws:
                 self.ws = ws
                 await self._authenticate(ws)
+                authed = True
                 self.connected.set()
-                self.emit("status", text=f"Qoşuldu: {self.url}")
+                self.emit("status", text=f"Qoşuldu: {self.url}", state="online")
                 await self.watch()
+                pinger = asyncio.create_task(self._pinger(ws))
                 async for raw in ws:
                     try:
                         await self._handle(json.loads(raw))
@@ -82,12 +117,25 @@ class ChatClient:
             pass
         except ProtocolError as exc:
             self.emit("error", text=str(exc))
+            return "fatal"
         finally:
+            if pinger is not None:
+                pinger.cancel()
             self.ws = None
             self.connected.clear()
             self.sessions.clear()  # açarlar yaddaşdan silinir
             self.online.clear()
-            self.emit("status", text="Bağlantı kəsildi")
+            self.outbox.clear()
+        return "ok" if authed else "failed"
+
+    async def _pinger(self, ws):
+        """Ürək döyüntüsü: server donmuş bağlantını ayırd edə bilsin."""
+        while True:
+            await asyncio.sleep(PING_EVERY)
+            try:
+                await ws.send(PING)
+            except ConnectionClosed:
+                return
 
     async def _authenticate(self, ws):
         challenge = json.loads(await asyncio.wait_for(ws.recv(), 10))
@@ -107,8 +155,13 @@ class ChatClient:
             await self.ws.send(json.dumps({"type": "watch", "ids": ids}))
 
     async def close(self):
+        self._stopping = True
+        if self._wake is not None:
+            self._wake.set()
         if self.ws is not None:
             await self.ws.close()
+        elif self._task is not None and self._task is not asyncio.current_task() and not self._task.done():
+            self._task.cancel()  # hələ qoşulur: gözləmədən dayandır
 
     # ---------- göndərmə ----------
 
@@ -226,8 +279,9 @@ class ChatClient:
 class ThreadedChatClient:
     """GUI üçün: asyncio dövrünü ayrıca thread-də işlədir."""
 
-    def __init__(self, identity: Identity, contacts: ContactBook, url: str, on_event: Callable[[dict], None]):
-        self.client = ChatClient(identity, contacts, url, on_event)
+    def __init__(self, identity: Identity, contacts: ContactBook, url: str, on_event: Callable[[dict], None],
+                 reconnect: bool = False):
+        self.client = ChatClient(identity, contacts, url, on_event, reconnect=reconnect)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.thread = threading.Thread(target=self._run, daemon=True)
         self._ready = threading.Event()

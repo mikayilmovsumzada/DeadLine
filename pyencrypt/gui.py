@@ -39,6 +39,8 @@ WARN = "#F5B94C"
 DANGER = "#FF6B6B"
 MINE = "#173A2C"
 THEIRS = "#1C2030"
+MAX_CARD_BYTES = 64 * 1024
+PASTE_HINT = "Kontaktın kartını bura yapışdır (brauzer versiyasında 'Kartı kopyala' ilə kopyalanan JSON mətni)"
 DEFAULT_RELAY = os.environ.get("PYENCRYPT_RELAY", "wss://deadline.deadline-chat.workers.dev/ws")
 
 
@@ -58,6 +60,7 @@ class App(ctk.CTk):
         self.book = ContactBook(self.home)
         self.identity: Identity | None = None
         self.client = None
+        self._gen = 0  # hər qoşulmanın nömrəsi: köhnə klientin gecikmiş hadisələri nəzərə alınmır
         self.events: queue.Queue = queue.Queue()
         self.selected: str | None = None
         self.history: dict[str, list[tuple[bool, str, int]]] = {}
@@ -374,8 +377,8 @@ class App(ctk.CTk):
     # ---------------- Qoşulma və hadisələr ----------------
 
     def toggle_connection(self):
-        if self.client is not None and self.client.alive:
-            self.client.stop()
+        if self.client is not None:
+            self.disconnect()
             return
         from .chat.client import ThreadedChatClient, check_relay_url
         try:
@@ -384,9 +387,27 @@ class App(ctk.CTk):
             self.status.configure(text="● " + str(exc)[:70], text_color=DANGER)
             return
         self.status.configure(text="● Qoşulur…", text_color=WARN)
-        self.client = ThreadedChatClient(self.identity, self.book, url, self.events.put)
+        self._gen += 1
+        gen = self._gen
+        self.client = ThreadedChatClient(self.identity, self.book, url,
+                                         lambda e: self.events.put({**e, "_gen": gen}), reconnect=True)
         self.client.start()
         self.connect_btn.configure(text="Ayrıl")
+
+    def disconnect(self):
+        client, self.client = self.client, None
+        self._gen += 1  # bu klientdən gələn qalan hadisələr atılır
+        if client is not None:
+            client.stop()
+        self._show_offline()
+
+    def _show_offline(self):
+        self.status.configure(text="● Oflayn", text_color=FAINT)
+        self.connect_btn.configure(text="Qoşul")
+        self.online.clear()
+        self.session_codes.clear()
+        self._refresh_contacts()
+        self._render_chat()
 
     def _poll_events(self):
         try:
@@ -397,20 +418,24 @@ class App(ctk.CTk):
         self.after(100, self._poll_events)
 
     def _on_event(self, e: dict):
+        if e.get("_gen", self._gen) != self._gen:
+            return  # artıq ayrılmış köhnə bağlantıdan
         kind = e["kind"]
         name = e.get("contact")
         if kind == "status":
-            connected = e["text"].startswith("Qoşuldu")
-            secure = connected and self.relay_entry.get().startswith("wss://")
-            self.status.configure(text=("● " + ("Qoşulub (TLS)" if secure else "Qoşulub") if connected
-                                        else "● Oflayn"), text_color=ACCENT if connected else FAINT)
-            if not connected:
-                self.client = None
-                self.connect_btn.configure(text="Qoşul")
+            state = e.get("state", "online" if e["text"].startswith("Qoşuldu") else "offline")
+            if state == "online":
+                secure = self.relay_entry.get().startswith("wss://")
+                self.status.configure(text="● " + ("Qoşulub (TLS)" if secure else "Qoşulub"), text_color=ACCENT)
+            elif state == "reconnecting":
+                self.status.configure(text="● " + e["text"], text_color=WARN)
                 self.online.clear()
                 self.session_codes.clear()
                 self._refresh_contacts()
                 self._render_chat()
+            else:
+                self.client = None
+                self._show_offline()
         elif kind == "presence":
             (self.online.add if e["online"] else self.online.discard)(name)
             if not e["online"]:
@@ -553,14 +578,26 @@ class App(ctk.CTk):
         tab.grid_rowconfigure(1, weight=1)
         actions = ctk.CTkFrame(tab, fg_color=PANEL, corner_radius=12)
         actions.grid(row=0, column=0, sticky="ew")
-        text = ("Kontakt əlavə etmək üçün onun açıq kart faylını (.json) idxal et. Sonra barmaq izini onunla "
-                "telefonda və ya üzbəüz müqayisə et. Eynidirsə, 'Təsdiqlə' bas.")
+        text = ("Kontakt əlavə etmək üçün onun açıq kart faylını (.json) idxal et və ya kartın mətnini aşağıya "
+                "yapışdır. Sonra barmaq izini onunla telefonda və ya üzbəüz müqayisə et. Eynidirsə, 'Təsdiqlə' bas.")
         ctk.CTkLabel(actions, text=text, font=self.f["small"], text_color=MUTED, anchor="w", justify="left",
                      wraplength=900).pack(fill="x", padx=18, pady=(14, 8))
         row = ctk.CTkFrame(actions, fg_color="transparent")
         row.pack(fill="x", padx=18, pady=(0, 14))
         self._primary(row, "Kart idxal et…", self.import_card, width=160, height=36).pack(side="left")
         self._secondary(row, "Mənim kartımı ixrac et…", self.export_card, width=210).pack(side="left", padx=8)
+        self._secondary(row, "Mənim kartımı kopyala", self.copy_card, width=190).pack(side="left")
+        self.card_paste = ctk.CTkTextbox(actions, height=96, font=self.f["mono"], fg_color=RAISED, text_color=TEXT,
+                                         border_width=1, border_color=BORDER, corner_radius=8, wrap="char")
+        self.card_paste.pack(fill="x", padx=18, pady=(0, 8))
+        self.card_paste.insert("1.0", PASTE_HINT)
+        self.card_paste.configure(text_color=FAINT)
+        self.card_paste.bind("<FocusIn>", self._paste_focus)
+        paste_row = ctk.CTkFrame(actions, fg_color="transparent")
+        paste_row.pack(fill="x", padx=18, pady=(0, 14))
+        self._primary(paste_row, "Yapışdırılan kartı əlavə et", self.import_pasted_card, width=230, height=36).pack(
+            side="left")
+        self._secondary(paste_row, "Buferdən yapışdır", self._paste_clipboard, width=170).pack(side="left", padx=8)
         self.cards_frame = ctk.CTkScrollableFrame(tab, fg_color="transparent")
         self.cards_frame.grid(row=1, column=0, sticky="nsew", pady=(10, 0))
 
@@ -585,14 +622,53 @@ class App(ctk.CTk):
             self._secondary(box, "Sil", lambda n=c.name: self.remove_contact(n), width=70, height=32).grid(
                 row=0, column=3, rowspan=2, padx=(0, 14))
 
-    def import_card(self, path: str | None = None, verified: bool | None = None):
-        path = path or filedialog.askopenfilename(title="Kontaktın açıq kartı", filetypes=[("Kart", "*.json")])
-        if not path:
-            return
+    def _paste_focus(self, _event=None):
+        if self.card_paste.get("1.0", "end").strip() == PASTE_HINT:
+            self.card_paste.delete("1.0", "end")
+            self.card_paste.configure(text_color=TEXT)
+
+    def _paste_clipboard(self):
         try:
-            if Path(path).stat().st_size > 64 * 1024:
-                raise PyEncryptError("Bu fayl kart üçün çox böyükdür.")
-            contact = Contact.from_json(Path(path).read_text(encoding="utf-8"))
+            text = self.clipboard_get()
+        except Exception:  # bufer boşdur və ya mətn deyil
+            text = ""
+        if not text.strip():
+            messagebox.showinfo("Bufer boşdur", "Əvvəlcə kontaktın kartını kopyala (məs. brauzer versiyasında 'Kartı kopyala').")
+            return
+        self._paste_focus()
+        self.card_paste.delete("1.0", "end")
+        self.card_paste.insert("1.0", text.strip())
+
+    def import_pasted_card(self):
+        text = self.card_paste.get("1.0", "end").strip()
+        if not text or text == PASTE_HINT:
+            messagebox.showinfo("Kart yoxdur", "Kontaktın kartını (JSON mətnini) xanaya yapışdır.")
+            return
+        if self.import_card(text=text):
+            self.card_paste.delete("1.0", "end")
+
+    def copy_card(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.identity.card.to_json())
+        messagebox.showinfo("Kart kopyalandı", "Kartın mətni buferdədir. Onu mesajla göndərə bilərsən: kart açıq "
+                                               f"məlumatdır.\n\nBarmaq izin: {self.identity.card.fingerprint()}")
+
+    def import_card(self, path: str | None = None, verified: bool | None = None, text: str | None = None) -> bool:
+        if text is None:
+            path = path or filedialog.askopenfilename(title="Kontaktın açıq kartı", filetypes=[("Kart", "*.json")])
+            if not path:
+                return False
+        try:
+            if text is None:
+                if Path(path).stat().st_size > MAX_CARD_BYTES:
+                    raise PyEncryptError("Bu fayl kart üçün çox böyükdür.")
+                text = Path(path).read_text(encoding="utf-8")
+            elif len(text.encode("utf-8")) > MAX_CARD_BYTES:
+                raise PyEncryptError("Kart mətni çox böyükdür.")
+            try:
+                contact = Contact.from_json(text)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise PyEncryptError("Kart oxuna bilmədi: mətn düzgün kart (JSON) deyil.") from exc
             if contact.fingerprint_bytes() == self.identity.card.fingerprint_bytes():
                 raise PyEncryptError("Bu sənin öz kartındır.")
             if verified is None:
@@ -603,10 +679,11 @@ class App(ctk.CTk):
             self.book.add(contact, verified=verified)
         except (PyEncryptError, OSError) as exc:
             messagebox.showerror("Kart əlavə olunmadı", str(exc))
-            return
+            return False
         self._refresh_all_contacts()
         if self.client is not None:
             self.client.refresh_contacts()
+        return True
 
     def export_card(self):
         path = filedialog.asksaveasfilename(title="Açıq kartı saxla", defaultextension=".json",

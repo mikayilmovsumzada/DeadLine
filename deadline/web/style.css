@@ -203,6 +203,9 @@ input[type="file"] {
 .status.ok {
 	color: var(--accent);
 }
+.status.warn {
+	color: var(--warn);
+}
 
 .tabs {
 	display: flex;
