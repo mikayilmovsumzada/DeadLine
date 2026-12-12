@@ -1,4 +1,4 @@
-// PY-Encrypt rele serveri (Durable Object, WebSocket Hibernation).
+// DeadLine rele serveri (Durable Object, WebSocket Hibernation).
 // Protokol Python versiyası ilə eynidir: pyencrypt/chat/relay.py.
 //
 // Server mesajların içini oxuya bilmir (uçdan-uca şifrələmə) və heç nə loga yazmır.

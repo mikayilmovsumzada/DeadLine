@@ -1,5 +1,5 @@
 """
-PY-Encrypt fayl formatı (PYE1): hibrid şifrələmə + imza + hissə-hissə (stream) şifrələmə.
+DeadLine fayl formatı (PYE1): hibrid şifrələmə + imza + hissə-hissə (stream) şifrələmə.
 
 Quruluş:
     BAŞLIQ (açıq, amma hər hissənin GCM möhürünə AAD kimi daxildir):
@@ -155,7 +155,7 @@ def _read_exact(src: BinaryIO, n: int) -> bytes:
 def _parse_header(src: BinaryIO):
     fixed = _read_exact(src, 8)
     if fixed[:4] != MAGIC:
-        raise FormatError("Bu, PY-Encrypt faylı deyil.")
+        raise FormatError("Bu, DeadLine faylı deyil.")
     version, alg, flags, count = fixed[4], fixed[5], fixed[6], fixed[7]
     if version != VERSION:
         raise FormatError(f"Dəstəklənməyən versiya: {version}.")

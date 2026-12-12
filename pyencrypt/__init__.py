@@ -1,3 +1,3 @@
-"""PY-Encrypt: hibrid şifrələmə, rəqəmsal imza və uçdan-uca şifrəli chat (təhsil layihəsi)."""
+"""DeadLine: hibrid şifrələmə, rəqəmsal imza və uçdan-uca şifrəli chat (təhsil layihəsi)."""
 
-__version__ = "2.0.1"
+__version__ = "2.0.2"

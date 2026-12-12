@@ -59,7 +59,7 @@ def save_encrypted(path: Path, identity: Identity, history: History) -> None:
 
 
 def to_text(owner: str, history: History) -> str:
-    lines = [f"PY-Encrypt söhbət keçmişi · {owner} · {time.strftime('%Y-%m-%d %H:%M')}", ""]
+    lines = [f"DeadLine söhbət keçmişi · {owner} · {time.strftime('%Y-%m-%d %H:%M')}", ""]
     for name, msgs in history.items():
         if not msgs:
             continue

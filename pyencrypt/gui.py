@@ -1,5 +1,5 @@
 """
-PY-Encrypt qrafik interfeysi.
+DeadLine qrafik interfeysi.
 
 Söhbət bölməsi iki paneldən ibarətdir:
     - Əsas panel "Şəbəkədə görünən": serverə və şəbəkəyə gedən/gələn xam məlumat (şifrəli)
@@ -53,7 +53,7 @@ class App(ctk.CTk):
     def __init__(self, home: Path = DEFAULT_HOME):
         ctk.set_appearance_mode("dark")
         super().__init__(fg_color=BG)
-        self.title("PY-Encrypt")
+        self.title("DeadLine")
         self.geometry("1280x780")
         self.minsize(1080, 680)
         self.home = Path(home)
@@ -101,7 +101,7 @@ class App(ctk.CTk):
         card.place(relx=0.5, rely=0.5, anchor="center")
         inner = ctk.CTkFrame(card, fg_color="transparent")
         inner.pack(padx=36, pady=32)
-        ctk.CTkLabel(inner, text="PY-Encrypt", font=self.f["brand"], text_color=TEXT).pack(anchor="w")
+        ctk.CTkLabel(inner, text="DeadLine", font=self.f["brand"], text_color=TEXT).pack(anchor="w")
         self.gate_error = ctk.CTkLabel(inner, text="", font=self.f["small"], text_color=DANGER, anchor="w",
                                        wraplength=340, justify="left")
         exists = Identity.exists(self.home)
@@ -201,7 +201,7 @@ class App(ctk.CTk):
         head.grid_columnconfigure(1, weight=1)
         left = ctk.CTkFrame(head, fg_color="transparent")
         left.grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(left, text="PY-Encrypt", font=self.f["brand"], text_color=TEXT).pack(anchor="w")
+        ctk.CTkLabel(left, text="DeadLine", font=self.f["brand"], text_color=TEXT).pack(anchor="w")
         card = self.identity.card
         ctk.CTkLabel(left, text=f"{card.name} · barmaq izi {card.fingerprint()}", font=self.f["mono_small"],
                      text_color=MUTED).pack(anchor="w")
@@ -555,7 +555,7 @@ class App(ctk.CTk):
         self.enc_result.configure(text=f"Şifrələndi: {target}\nAlıcılar: {names}", text_color=ACCENT)
 
     def decrypt_selected_file(self):
-        src = filedialog.askopenfilename(title="Şifrəli fayl", filetypes=[("PY-Encrypt", "*.pye"), ("Hamısı", "*.*")])
+        src = filedialog.askopenfilename(title="Şifrəli fayl", filetypes=[("DeadLine", "*.pye"), ("Hamısı", "*.*")])
         if not src:
             return
         default = Path(src).name[:-4] if src.endswith(".pye") else Path(src).name + ".dec"
@@ -766,7 +766,7 @@ class App(ctk.CTk):
             if mode == "encrypted":
                 path = filedialog.asksaveasfilename(title="Şifrəli keçmişi saxla", defaultextension=".pye",
                                                     initialfile=f"sohbet-{stamp}.pye",
-                                                    filetypes=[("PY-Encrypt", "*.pye")])
+                                                    filetypes=[("DeadLine", "*.pye")])
             else:
                 if not messagebox.askyesno("Açıq mətn", "Fayl şifrəsiz olacaq və mesajları kompüterə girən "
                                                         "hər kəs oxuya biləcək. Davam edilsin?"):
@@ -796,7 +796,7 @@ class App(ctk.CTk):
             self.banner.configure(text="Söhbət keçmişi saxlanıldı.", text_color=ACCENT)
 
     def open_history(self, path: str | None = None):
-        path = path or filedialog.askopenfilename(title="Söhbət keçmişi", filetypes=[("PY-Encrypt", "*.pye")])
+        path = path or filedialog.askopenfilename(title="Söhbət keçmişi", filetypes=[("DeadLine", "*.pye")])
         if not path:
             return
         try:

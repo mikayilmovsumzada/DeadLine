@@ -1,5 +1,5 @@
 """
-PY-Encrypt əmr sətri aləti.
+DeadLine əmr sətri aləti.
 
     python -m pyencrypt init --name Mikayil
     python -m pyencrypt card -o mikayil.card.json
@@ -184,7 +184,7 @@ def cmd_gui(args):
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="pyencrypt", description="Hibrid şifrələmə, imza və şifrəli chat.")
-    p.add_argument("--version", action="version", version=f"PY-Encrypt {__version__}")
+    p.add_argument("--version", action="version", version=f"DeadLine {__version__}")
     p.add_argument("--home", type=Path, default=DEFAULT_HOME, help="açar qovluğu (standart: ~/.pyencrypt)")
     sub = p.add_subparsers(dest="command", required=True)
 

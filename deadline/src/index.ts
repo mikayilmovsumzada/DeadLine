@@ -1,4 +1,4 @@
-// deadline: PY-Encrypt üçün rele server (/ws) və brauzer versiyası (statik fayllar).
+// deadline: DeadLine üçün rele server (/ws) və brauzer versiyası (statik fayllar).
 
 import { env } from "cloudflare:workers";
 

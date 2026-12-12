@@ -119,7 +119,7 @@ class Contact:
     def from_dict(cls, data: dict) -> "Contact":
         try:
             if data.get("format") != CARD_FORMAT:
-                raise FormatError("Bu PY-Encrypt kartı deyil.")
+                raise FormatError("Bu DeadLine kartı deyil.")
             name = str(data["name"])[:80]
             rsa_pub = serialization.load_pem_public_key(data["rsa"].encode())
             if not isinstance(rsa_pub, rsa.RSAPublicKey) or rsa_pub.key_size < 2048:

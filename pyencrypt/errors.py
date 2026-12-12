@@ -1,8 +1,8 @@
-"""PY-Encrypt xətaları. Mesajlar istifadəçiyə göstərilə bilər, sirr ehtiva etmir."""
+"""DeadLine xətaları. Mesajlar istifadəçiyə göstərilə bilər, sirr ehtiva etmir."""
 
 
 class PyEncryptError(Exception):
-    """Bütün PY-Encrypt xətalarının əsası."""
+    """Bütün DeadLine xətalarının əsası."""
 
 
 class WrongPassphrase(PyEncryptError):
@@ -17,7 +17,7 @@ class KeyExistsError(PyEncryptError):
 
 
 class FormatError(PyEncryptError):
-    """Fayl PY-Encrypt formatında deyil, zədələnib və ya dəstəklənməyən versiyadır."""
+    """Fayl DeadLine formatında deyil, zədələnib və ya dəstəklənməyən versiyadır."""
 
 
 class NotARecipient(PyEncryptError):

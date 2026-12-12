@@ -1,4 +1,4 @@
-// Brauzer üçün PY-Encrypt kriptoqrafiyası (WebCrypto). Python versiyası ilə tam uyğundur:
+// Brauzer üçün DeadLine kriptoqrafiyası (WebCrypto). Python versiyası ilə tam uyğundur:
 // kart və barmaq izi = pyencrypt/keys.py, chat protokolu = pyencrypt/chat/protocol.py.
 
 const te = new TextEncoder();
@@ -97,7 +97,7 @@ function derToPem(der: Bytes): string {
 
 export async function loadCard(input: unknown): Promise<Contact> {
 	const c = input as Card;
-	if (!c || typeof c !== "object" || c.format !== CARD_FORMAT) throw new ProtocolError("Bu PY-Encrypt kartı deyil.");
+	if (!c || typeof c !== "object" || c.format !== CARD_FORMAT) throw new ProtocolError("Bu DeadLine kartı deyil.");
 	if (typeof c.name !== "string" || typeof c.rsa !== "string") throw new ProtocolError("Kart natamamdır.");
 	const der = pemToDer(c.rsa);
 	let rsa: CryptoKey;

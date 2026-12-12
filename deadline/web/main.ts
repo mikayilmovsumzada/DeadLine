@@ -1,4 +1,4 @@
-// deadline: PY-Encrypt-in brauzer versiyası.
+// DeadLine: brauzer versiyası.
 // Açarlar yalnız bu brauzerdə yaranır və parolla şifrələnmiş saxlanılır. Server yalnız şifrəli məlumat görür.
 // Bütün mətnlər textContent ilə yazılır (HTML kimi işlənmir).
 
@@ -144,7 +144,7 @@ async function renderGate(error = "") {
 	app.replaceChildren();
 	const card = el("div", { class: "gate" });
 	app.append(el("main", { class: "gate-wrap" }, card));
-	card.append(el("div", { class: "brand" }, "deadline"), el("p", { class: "sub" }, "Uçdan-uca şifrəli söhbət · PY-Encrypt"));
+	card.append(el("div", { class: "brand" }, "deadline"), el("p", { class: "sub" }, "Uçdan-uca şifrəli söhbət · DeadLine"));
 
 	if (!(await webCryptoSupported())) {
 		card.append(el("p", { class: "danger" }, "Bu brauzer Ed25519/X25519 dəstəkləmir. Chrome, Edge, Firefox və ya Safari-nin yeni versiyasını istifadə et."));
@@ -534,7 +534,7 @@ async function saveHistory() {
 	if (!total) return setBanner("Saxlanılacaq mesaj yoxdur.");
 	const v = await ask(
 		"Söhbət keçmişini yüklə",
-		[`${total} mesaj mətn faylı (.txt) kimi yüklənəcək.`, "Bu fayl şifrəsizdir: kompüterə girən hər kəs onu oxuya bilər. Şifrəli saxlamaq üçün masaüstü PY-Encrypt proqramından istifadə et."],
+		[`${total} mesaj mətn faylı (.txt) kimi yüklənəcək.`, "Bu fayl şifrəsizdir: kompüterə girən hər kəs onu oxuya bilər. Şifrəli saxlamaq üçün masaüstü DeadLine proqramından istifadə et."],
 		[
 			{ label: "Ləğv et", value: "cancel" },
 			{ label: "Yüklə (.txt)", value: "txt", kind: "primary" },

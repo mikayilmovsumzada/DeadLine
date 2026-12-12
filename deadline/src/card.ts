@@ -1,4 +1,4 @@
-// PY-Encrypt açıq kartı: yoxlama və relay_id (Python: pyencrypt/keys.py Contact ilə eyni).
+// DeadLine açıq kartı: yoxlama və relay_id (Python: pyencrypt/keys.py Contact ilə eyni).
 
 export const CARD_FORMAT = "pyencrypt-card-v1";
 const enc = new TextEncoder();

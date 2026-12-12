@@ -1,4 +1,4 @@
-"""PY-Encrypt.exe giriş nöqtəsi: qrafik interfeysi açır."""
+"""DeadLine.exe giriş nöqtəsi: qrafik interfeysi açır."""
 
 from pyencrypt.gui import main
 

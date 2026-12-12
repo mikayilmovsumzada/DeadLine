@@ -1,4 +1,4 @@
-# PY-Encrypt
+# DeadLine
 
 Python ilə yazılmış hibrid şifrələmə aləti. Fayl və mətnləri şifrələyir, imzalayır, iki nəfər arasında
 **uçdan-uca şifrəli real-time chat** qurur. CLI, masaüstü proqram (.exe) və brauzer versiyası var.
@@ -24,7 +24,7 @@ Python ilə yazılmış hibrid şifrələmə aləti. Fayl və mətnləri şifrə
 
 ## Hazır proqram (Windows)
 
-`PY-Encrypt.exe` faylını aç. Python quraşdırmaq lazım deyil, server ünvanı (`wss://deadline…/ws`) artıq içindədir.
+`DeadLine.exe` faylını aç. Python quraşdırmaq lazım deyil, server ünvanı (`wss://deadline…/ws`) artıq içindədir.
 
 > `.exe` imzasızdır, ona görə Windows ilk dəfə "Windows protected your PC" deyə bilər:
 > **More info → Run anyway**. Faylı yalnız bu layihənin rəsmi buraxılışından (GitHub Releases) yüklə.
@@ -33,7 +33,7 @@ Python ilə yazılmış hibrid şifrələmə aləti. Fayl və mətnləri şifrə
 
 ```powershell
 pip install pyinstaller
-pyinstaller --noconfirm --onefile --windowed --name PY-Encrypt --icon packaging/icon.ico --collect-data customtkinter --add-data "pyencrypt/assets/icon.ico;pyencrypt/assets" --distpath dist --workpath build packaging/app.py
+pyinstaller --noconfirm --onefile --windowed --name DeadLine --icon packaging/icon.ico --collect-data customtkinter --add-data "pyencrypt/assets/icon.ico;pyencrypt/assets" --distpath dist --workpath build packaging/app.py
 ```
 
 ## Quraşdırma (Python)
