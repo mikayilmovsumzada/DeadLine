@@ -1,0 +1,21 @@
+# Mühit
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+*.spec
+
+# Açarlar və şifrəli/açılmış fayllar heç vaxt repoya düşməsin
+*.pem
+*.key
+*.pye
+identity.json
+.pyencrypt/
+legacy/
+
+# Redaktorlar
+.vscode/
+.idea/
