@@ -181,6 +181,150 @@ input[type="file"] {
 	gap: 8px;
 }
 
+/* ---------- açılış animasiyası (intro.ts) ---------- */
+.intro-card {
+	animation: intro-card 560ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes intro-card {
+	from {
+		opacity: 0;
+		transform: translateY(16px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+.lock {
+	display: block;
+	width: 34px;
+	height: 34px;
+	margin-bottom: 8px;
+	fill: none;
+	stroke: var(--faint);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	animation: lock-ok 600ms 500ms ease both;
+}
+.lock .shackle {
+	animation: lock-lift 600ms 350ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes lock-lift {
+	from {
+		transform: translateY(0);
+	}
+	to {
+		transform: translateY(-4px);
+	}
+}
+@keyframes lock-ok {
+	to {
+		stroke: var(--accent);
+	}
+}
+.typing::after {
+	content: "▍";
+	color: var(--accent);
+	margin-left: 1px;
+	animation: caret 800ms steps(1) infinite;
+}
+@keyframes caret {
+	50% {
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.intro-card,
+	.lock,
+	.lock .shackle {
+		animation: none !important;
+	}
+	.typing::after {
+		display: none;
+	}
+}
+
+/* terminal açılışı (intro.ts → bootSequence) */
+.boot {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	background: rgb(8 10 13 / 0.6);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 300ms ease;
+}
+.boot.on {
+	opacity: 1;
+}
+.boot.out {
+	opacity: 0;
+	transition: opacity 400ms ease;
+}
+.boot-win {
+	width: min(560px, 100%);
+	background: #07090c;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	box-shadow: 0 0 40px rgb(61 220 151 / 0.12);
+	overflow: hidden;
+	transform: scale(0.98);
+	transition: transform 300ms ease;
+}
+.boot.on .boot-win {
+	transform: none;
+}
+.boot-bar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 12px;
+	background: var(--panel);
+	border-bottom: 1px solid var(--border);
+}
+.boot-dot {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+}
+.boot-dot.d-red {
+	background: var(--danger);
+}
+.boot-dot.d-warn {
+	background: var(--warn);
+}
+.boot-dot.d-ok {
+	background: var(--accent);
+}
+.boot-title {
+	margin-left: 8px;
+	font: 12px var(--mono);
+	color: var(--faint);
+}
+.boot-body {
+	min-height: 190px;
+	padding: 14px 16px;
+	font: 13px/1.7 var(--mono);
+}
+.boot-line {
+	min-height: 1.7em;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.boot-line.cmd {
+	color: var(--text);
+}
+.boot-line.info {
+	color: var(--muted);
+}
+.boot-line.ok {
+	color: var(--accent);
+}
+
 /* ---------- əsas ---------- */
 .top {
 	display: flex;

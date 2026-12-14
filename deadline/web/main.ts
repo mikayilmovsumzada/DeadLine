@@ -15,6 +15,7 @@ import {
 	unlockIdentity,
 	webCryptoSupported,
 } from "./crypto.ts";
+import { playIntro } from "./intro.ts";
 import "./style.css";
 
 const IDENTITY_KEY = "deadline.identity";
@@ -145,6 +146,7 @@ async function renderGate(error = "") {
 	const card = el("div", { class: "gate" });
 	app.append(el("main", { class: "gate-wrap" }, card));
 	card.append(el("div", { class: "brand" }, "deadline"), el("p", { class: "sub" }, "Uçdan-uca şifrəli söhbət · DeadLine"));
+	playIntro(card);
 
 	if (!(await webCryptoSupported())) {
 		card.append(el("p", { class: "danger" }, "Bu brauzer Ed25519/X25519 dəstəkləmir. Chrome, Edge, Firefox və ya Safari-nin yeni versiyasını istifadə et."));
