@@ -631,7 +631,8 @@ function buildContacts() {
 			{ label: "Bəli, eynidir", value: "yes", kind: "primary" },
 		]);
 		if (v === "cancel") return;
-		state.contacts.set(contact.id, { contact, verified: v === "yes" });
+		// eyni kart yenidən əlavə olunanda əvvəlki təsdiq silinmir
+		state.contacts.set(contact.id, { contact, verified: v === "yes" || state.contacts.get(contact.id)?.verified === true });
 		saveContacts();
 		paste.value = "";
 		file.value = "";

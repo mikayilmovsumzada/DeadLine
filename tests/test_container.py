@@ -27,7 +27,8 @@ def eve():
 
 
 @pytest.mark.parametrize("alg", ALGS)
-@pytest.mark.parametrize("data", [b"", b"x", "Salam, necəsən? ə ğ ı ö ş ç ü".encode(), bytes(range(256)) * 1000])
+@pytest.mark.parametrize("data", [b"", b"x", "Salam, necəsən? ə ğ ı ö ş ç ü".encode(), bytes(range(256)) * 1000],
+                         ids=["bos", "bir-bayt", "azerbaycanca", "boyuk"])
 def test_roundtrip(alice, bob, alg, data):
     blob = encrypt_bytes(data, [bob.card], alg=alg, signer=alice, chunk_size=4096)
     plain, result = decrypt_bytes(blob, bob)

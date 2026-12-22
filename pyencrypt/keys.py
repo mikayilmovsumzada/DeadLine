@@ -20,7 +20,7 @@ import json
 import os
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -147,6 +147,8 @@ class Identity:
     rsa_private: rsa.RSAPrivateKey
     ed_private: ed25519.Ed25519PrivateKey
     x_private: x25519.X25519PrivateKey
+    # qəbul olunmuş hs1 açarları (yalnız yaddaşda): köhnə qoşulma sorğusunun təkrarı rədd edilir
+    seen_hs1: set[bytes] = field(default_factory=set, repr=False, compare=False)
 
     @classmethod
     def generate(cls, name: str) -> "Identity":
@@ -281,8 +283,16 @@ class ContactBook:
                 raise PyEncryptError(
                     f"'{contact.name}' adlı kontakt artıq var və AÇARLARI FƏRQLİDİR. Bu, açarın "
                     f"dəyişdirilməsi (MITM) ola bilər. Əmin deyilsənsə, əlavə etmə.")
+        for other in self.all():
+            if (other.ed_raw() == contact.ed_raw() and other.fingerprint_bytes() != contact.fingerprint_bytes()
+                    and not (overwrite and self._path(other.name) == path)):
+                raise PyEncryptError(
+                    f"Bu kartın imza açarı artıq '{other.name}' kontaktına məxsusdur, qalan açarlar isə fərqlidir. "
+                    f"Kart saxta ola bilər. Hansının əsl olduğunu sahibi ilə yoxla, səhv olanı sil.")
+        # eyni açarlar yenidən əlavə olunanda əvvəlki təsdiq silinmir
+        verified = bool(verified) or (path.exists() and self.is_verified(contact))
         data = contact.to_dict()
-        data["verified"] = bool(verified)
+        data["verified"] = verified
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         return path
 
@@ -323,7 +333,13 @@ class ContactBook:
         return next((c for c in self.all() if c.key_id == key_id), None)
 
     def find_by_ed(self, ed_raw: bytes) -> Contact | None:
-        return next((c for c in self.all() if c.ed_raw() == ed_raw), None)
+        """İmzalayanı tapır. Eyni imza açarlı fərqli kartlar varsa, yalnız tək təsdiqlənmiş olan qəbul edilir."""
+        matches = [c for c in self.all() if c.ed_raw() == ed_raw]
+        if len({c.fingerprint_bytes() for c in matches}) > 1:
+            matches = [c for c in matches if self.is_verified(c)]
+            if len({c.fingerprint_bytes() for c in matches}) != 1:
+                return None
+        return matches[0] if matches else None
 
     def find_by_relay_id(self, relay_id: str) -> Contact | None:
         return next((c for c in self.all() if c.relay_id == relay_id), None)

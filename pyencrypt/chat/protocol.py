@@ -95,6 +95,9 @@ class ChatSession:
     def accept(self, hs1: dict) -> dict:
         e_a = _unb64(hs1.get("eph"), 32)
         self._verify(_unb64(hs1.get("sig"), 64), PROTO + b"|hs1|" + self.peer_fp + self.my_fp + e_a)
+        if self.peer_fp + e_a in self.me.seen_hs1:
+            raise ProtocolError("Təkrarlanmış qoşulma sorğusu rədd edildi (replay qorunması).")
+        self.me.seen_hs1.add(self.peer_fp + e_a)
         self._eph = x25519.X25519PrivateKey.generate()
         self.initiator = False
         e_b = self._eph.public_key().public_bytes(_RAW, _RAW_PUB)

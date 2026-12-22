@@ -8,7 +8,7 @@ export type Bytes = Uint8Array<ArrayBuffer>;
 
 export const CARD_FORMAT = "pyencrypt-card-v1";
 export const PROTO = te.encode("pyencrypt-chat-v1");
-export const RELAY_CONTEXT = te.encode("pyencrypt-relay-v1|");
+export const RELAY_CONTEXT = te.encode("pyencrypt-relay-v2|");
 export const PAD_BLOCK = 256;
 export const MAX_TEXT = 4000;
 export const MIN_PASSPHRASE = 8;
@@ -124,6 +124,7 @@ export interface Identity {
 	name: string;
 	contact: Contact; // öz kartın
 	edPrivate: CryptoKey;
+	seenHs1: Set<string>; // qəbul olunmuş hs1 açarları (yalnız yaddaşda): təkrar sorğu rədd edilir
 }
 
 interface StoredIdentity {
@@ -193,15 +194,15 @@ export async function unlockIdentity(stored: StoredIdentity, passphrase: string)
 	const edPrivate = await subtle.importKey("pkcs8", unb64(keys.ed25519), { name: "Ed25519" }, false, ["sign"]);
 	plain.fill(0);
 	const contact = await loadCard(stored.card);
-	return { name: stored.name, contact, edPrivate };
+	return { name: stored.name, contact, edPrivate, seenHs1: new Set() };
 }
 
 export type { StoredIdentity };
 
 const sign = async (id: Identity, data: Bytes) => new Uint8Array(await subtle.sign("Ed25519", id.edPrivate, data));
 
-export async function signRelayChallenge(id: Identity, nonce: Bytes): Promise<string> {
-	return b64(await sign(id, concat(RELAY_CONTEXT, nonce)));
+export async function signRelayChallenge(id: Identity, host: string, nonce: Bytes): Promise<string> {
+	return b64(await sign(id, concat(RELAY_CONTEXT, te.encode(`${host}|`), nonce)));
 }
 
 // ---------------- chat sessiyası ----------------
@@ -255,6 +256,9 @@ export class ChatSession {
 	async accept(hs1: Record<string, unknown>) {
 		const eA = unb64(hs1.eph, 32);
 		await this.verify(unb64(hs1.sig, 64), concat(PROTO, te.encode("|hs1|"), this.peer.fp, this.me.contact.fp, eA));
+		const seen = `${this.peer.id}:${hex(eA)}`;
+		if (this.me.seenHs1.has(seen)) throw new ProtocolError("Təkrarlanmış qoşulma sorğusu rədd edildi (replay qorunması).");
+		this.me.seenHs1.add(seen);
 		this.eph = (await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"])) as CryptoKeyPair;
 		this.initiator = false;
 		const eB = await raw(this.eph.publicKey);

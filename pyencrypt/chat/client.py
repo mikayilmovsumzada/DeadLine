@@ -27,7 +27,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 from ..errors import ProtocolError
 from ..keys import Contact, ContactBook, Identity
 from .protocol import ChatSession
-from .relay import MAX_FRAME, RELAY_CONTEXT
+from .relay import MAX_FRAME, relay_message
 
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -45,6 +45,18 @@ def check_relay_url(url: str) -> str:
     if parts.scheme == "ws" and parts.hostname not in LOCAL_HOSTS:
         raise ProtocolError("İnternet üzərində yalnız wss:// (TLS) ilə qoşulmaq olar. ws:// yalnız localhost üçündür.")
     return url
+
+
+def relay_host(url: str) -> str:
+    """Ünvanın host[:port] hissəsi (standart port yazılmır), brauzerdəki new URL(url).host kimi."""
+    parts = urlsplit(url.strip())
+    host = parts.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    elif not host.isascii():
+        host = host.encode("idna").decode()
+    default = 443 if parts.scheme == "wss" else 80
+    return host if parts.port in (None, default) else f"{host}:{parts.port}"
 
 
 class ChatClient:
@@ -142,7 +154,7 @@ class ChatClient:
         if challenge.get("type") != "challenge":
             raise ProtocolError("Server gözlənilməz cavab verdi.")
         nonce = base64.b64decode(challenge["nonce"], validate=True)
-        sig = self.identity.sign(RELAY_CONTEXT + nonce)
+        sig = self.identity.sign(relay_message(relay_host(self.url), nonce))
         await ws.send(json.dumps({"type": "auth", "card": self.identity.card.to_dict(),
                                   "sig": base64.b64encode(sig).decode()}))
         reply = json.loads(await asyncio.wait_for(ws.recv(), 10))

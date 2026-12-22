@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from pyencrypt.chat.client import ChatClient
+from pyencrypt.chat.client import ChatClient, relay_host
 from pyencrypt.chat.protocol import PAD_BLOCK, ChatSession, pad, unpad
-from pyencrypt.chat.relay import serve_relay
+from pyencrypt.chat.relay import relay_message, serve_relay
 from pyencrypt.errors import ProtocolError
 from pyencrypt.keys import ContactBook, Identity
 
@@ -339,3 +339,42 @@ def test_client_stop_while_connecting_is_immediate(tmp_path, ids):
     took, events = asyncio.run(scenario())
     assert took < 1
     assert events[-1] == {"kind": "status", "text": "Bağlantı kəsildi", "state": "offline"}
+
+
+def test_replayed_hs1_rejected(ids):
+    a, b, _ = ids
+    hs1 = ChatSession(a, b.card).start()
+    ChatSession(b, a.card).accept(hs1)
+    with pytest.raises(ProtocolError):
+        ChatSession(b, a.card).accept(hs1)
+
+
+def test_relay_login_bound_to_server_address(ids):
+    """Başqa serverin adı ilə imzalanmış giriş rədd edilir; öz ünvanı ilə imzalanan keçir."""
+    a, _, _ = ids
+
+    async def login(url, host):
+        import base64
+        from websockets.asyncio.client import connect
+        async with connect(url, proxy=None) as ws:
+            nonce = base64.b64decode(json.loads(await ws.recv())["nonce"])
+            sig = a.sign(relay_message(host, nonce))
+            await ws.send(json.dumps({"type": "auth", "card": a.card.to_dict(), "sig": base64.b64encode(sig).decode()}))
+            return json.loads(await ws.recv())["type"]
+
+    async def scenario():
+        server = await serve_relay("127.0.0.1", 0, verbose=False)
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}"
+        result = await login(url, "saxta.example"), await login(url, f"127.0.0.1:{port}")
+        server.close()
+        await server.wait_closed()
+        return result
+
+    assert asyncio.run(scenario()) == ("error", "welcome")
+
+
+def test_relay_host_matches_browser_format():
+    assert relay_host("wss://Chat.Example.com:443/ws") == "chat.example.com"
+    assert relay_host("ws://127.0.0.1:8765") == "127.0.0.1:8765"
+    assert relay_host("ws://[::1]:80/ws") == "[::1]"

@@ -132,3 +132,35 @@ def test_safe_name(raw, expected):
 def test_safe_name_rejects_empty():
     with pytest.raises(PyEncryptError):
         safe_name("../..")
+
+
+def test_card_borrowing_signing_key_is_rejected(tmp_path):
+    alice, other = Identity.generate("Alice"), Identity.generate("Aaron")
+    fake = Contact("Aaron", other.card.rsa_public, alice.card.ed_public, other.card.x_public)
+    book = ContactBook(tmp_path / "1")
+    book.add(alice.card, verified=True)
+    with pytest.raises(PyEncryptError):
+        book.add(fake)
+    book = ContactBook(tmp_path / "2")  # saxta kart əvvəl gəlibsə, əsl kart əlavə olunmur, xəbərdarlıq çıxır
+    book.add(fake)
+    with pytest.raises(PyEncryptError):
+        book.add(alice.card)
+
+
+def test_ambiguous_signer_in_old_contact_book(tmp_path):
+    alice, other = Identity.generate("Alice"), Identity.generate("Aaron")
+    fake = Contact("Aaron", other.card.rsa_public, alice.card.ed_public, other.card.x_public)
+    book = ContactBook(tmp_path)
+    book.add(alice.card)
+    (book.dir / "Aaron.json").write_text(fake.to_json(), encoding="utf-8")  # köhnə versiyanın əlavə etdiyi
+    assert book.find_by_ed(alice.card.ed_raw()) is None
+    book.set_verified("Alice")
+    assert book.find_by_ed(alice.card.ed_raw()).name == "Alice"
+
+
+def test_reimport_keeps_verification(tmp_path):
+    alice = Identity.generate("Alice")
+    book = ContactBook(tmp_path)
+    book.add(alice.card, verified=True)
+    book.add(alice.card)
+    assert book.is_verified(alice.card)

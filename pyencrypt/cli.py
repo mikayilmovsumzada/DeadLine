@@ -97,7 +97,7 @@ def cmd_contacts(args):
         verified = args.verified or (os.environ.get(PASS_ENV) is None and
                                      input("Kod eynidir? (b/x) [x]: ").strip().lower() in ("b", "bəli", "y", "yes"))
         book.add(contact, verified=verified)
-        print("Əlavə olundu." + ("" if verified else " (təsdiqlənməyib)"))
+        print("Əlavə olundu." + ("" if book.is_verified(contact) else " (təsdiqlənməyib)"))
     elif args.action == "list":
         contacts = book.all()
         if not contacts:
@@ -174,7 +174,7 @@ def cmd_info(args):
 
 def cmd_relay(args):
     from .chat.relay import run_relay
-    run_relay(args.host, args.port, args.cert, args.key)
+    run_relay(args.host, args.port, args.cert, args.key, args.public_host)
 
 
 def cmd_gui(args):
@@ -239,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--cert", help="TLS sertifikatı (wss:// üçün)")
     s.add_argument("--key", help="TLS gizli açarı")
+    s.add_argument("--public-host", help="klientlərin yazdığı ünvan, məs. chat.example.com:8765")
     s.set_defaults(func=cmd_relay)
 
     sub.add_parser("gui", help="qrafik interfeys").set_defaults(func=cmd_gui)

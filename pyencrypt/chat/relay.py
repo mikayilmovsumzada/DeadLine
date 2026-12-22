@@ -33,7 +33,8 @@ from websockets.exceptions import ConnectionClosed
 from ..errors import FormatError
 from ..keys import Contact
 
-RELAY_CONTEXT = b"pyencrypt-relay-v1|"
+RELAY_CONTEXT = b"pyencrypt-relay-v2|"          # imza serverin ünvanını da əhatə edir
+RELAY_CONTEXT_V1 = b"pyencrypt-relay-v1|"       # köhnə klientlər (v2.0.2 və əvvəl)
 MAX_FRAME = 64 * 1024
 AUTH_TIMEOUT = 10
 RATE_LIMIT = 30          # 10 saniyədə ən çox bu qədər mesaj
@@ -44,12 +45,19 @@ MAX_PER_IP = 8
 ALLOWED_DATA = {"hs1", "hs2", "msg"}
 
 
+def relay_message(host: str, nonce: bytes) -> bytes:
+    """Girişdə imzalanan mətn: başqa serverin challenge-i üçün verilən imza burada keçmir."""
+    return RELAY_CONTEXT + host.lower().encode() + b"|" + nonce
+
+
 def _log(text: str):
     print(f"[relay {time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 
 class Relay:
-    def __init__(self, verbose: bool = True, max_clients: int = MAX_CLIENTS, max_per_ip: int = MAX_PER_IP):
+    def __init__(self, verbose: bool = True, max_clients: int = MAX_CLIENTS, max_per_ip: int = MAX_PER_IP,
+                 public_host: str | None = None):
+        self.public_host = public_host  # klientlərin yazdığı ünvan (məs. chat.example.com:8765)
         self.clients: dict[str, ServerConnection] = {}
         self.watching: dict[str, set[str]] = {}            # id → izlədiyi (kontakt) id-lər
         self.per_ip: dict[str, int] = defaultdict(int)
@@ -82,7 +90,12 @@ class Relay:
             msg = json.loads(await asyncio.wait_for(ws.recv(), AUTH_TIMEOUT))
             card = Contact.from_dict(msg["card"])
             sig = base64.b64decode(msg["sig"], validate=True)
-            card.ed_public.verify(sig, RELAY_CONTEXT + nonce)
+            # public_host verilməyibsə Host başlığına baxılır (onu vasitəçi saxtalaşdıra bilər)
+            host = self.public_host or ws.request.headers.get("Host", "")
+            try:
+                card.ed_public.verify(sig, relay_message(host, nonce))
+            except InvalidSignature:
+                card.ed_public.verify(sig, RELAY_CONTEXT_V1 + nonce)
         except (asyncio.TimeoutError, ValueError, KeyError, TypeError, FormatError, InvalidSignature,
                 ConnectionClosed):
             await self._send(ws, {"type": "error", "code": "auth_failed"})
@@ -187,7 +200,8 @@ async def serve_relay(host: str, port: int, ssl_context: ssl.SSLContext | None =
                        ping_interval=20, ping_timeout=20)
 
 
-def run_relay(host: str = "127.0.0.1", port: int = 8765, cert: str | None = None, key: str | None = None):
+def run_relay(host: str = "127.0.0.1", port: int = 8765, cert: str | None = None, key: str | None = None,
+              public_host: str | None = None):
     context = None
     if cert and key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -196,7 +210,7 @@ def run_relay(host: str = "127.0.0.1", port: int = 8765, cert: str | None = None
     scheme = "wss" if context else "ws"
 
     async def main():
-        server = await serve_relay(host, port, context)
+        server = await serve_relay(host, port, context, public_host=public_host)
         _log(f"işləyir: {scheme}://{host}:{port}")
         if not context:
             _log("Diqqət: TLS yoxdur (ws://). Klientlər ws:// ilə yalnız bu kompüterə (localhost) qoşulur. "

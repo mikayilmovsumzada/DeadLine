@@ -671,6 +671,8 @@ class App(ctk.CTk):
                 raise PyEncryptError("Kart oxuna bilmədi: mətn düzgün kart (JSON) deyil.") from exc
             if contact.fingerprint_bytes() == self.identity.card.fingerprint_bytes():
                 raise PyEncryptError("Bu sənin öz kartındır.")
+            if verified is None and self.book.is_verified(contact):
+                verified = True
             if verified is None:
                 verified = messagebox.askyesno(
                     "Barmaq izini yoxla",

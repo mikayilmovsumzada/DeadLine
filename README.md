@@ -119,17 +119,21 @@ Saxlanmış keçmişi "Keçmişi aç…" düyməsi ilə yenidən yükləmək ola
 Rele server başqa kompüterdə olduqda TLS istifadə et:
 
 ```powershell
-pyencrypt relay --host 0.0.0.0 --port 8765 --cert cert.pem --key key.pem
+pyencrypt relay --host 0.0.0.0 --port 8765 --cert cert.pem --key key.pem --public-host chat.example.com:8765
 ```
+
+`--public-host` klientlərin yazdığı ünvandır. Verilməsə, server sorğudakı `Host` başlığına etibar edir.
 
 ### Protokol qısaca
 
 - **Qoşulma:** server təsadüfi `challenge` göndərir, klient onu Ed25519 açarı ilə imzalayır. Heç kim başqasının
-  adından qoşulub onun mesajlarını ala bilmir.
+  adından qoşulub onun mesajlarını ala bilmir. İmza serverin ünvanını da əhatə edir, ona görə saxta server
+  aldığı imzanı əsl serverdə istifadə edə bilmir (v2.0.2 və əvvəlki klientlər köhnə imza ilə qəbul olunur).
 - **Açar mübadiləsi:** hər sessiyada yeni müvəqqəti X25519 açarları (imzalı). `HKDF-SHA256` iki istiqamət üçün
   ayrı AES-256-GCM açarları çıxarır. Müvəqqəti açarlar dərhal silinir: **forward secrecy**.
 - **Mesaj:** `sayğac + AES-GCM(256 baytlıq bloka doldurulmuş JSON)`. Sayğac ciddi yoxlanılır: təkrar göndərilən
-  və ya sırası dəyişdirilmiş mesaj rədd olunur (**replay qorunması**).
+  və ya sırası dəyişdirilmiş mesaj rədd olunur (**replay qorunması**). Təkrar göndərilən qoşulma sorğusu da,
+  proqram açıq olduğu müddətdə, rədd edilir.
 
 ## Fayl formatı (`.pye`)
 
@@ -175,7 +179,7 @@ base64 məlumatı tapacaqsan, yazdığın mətni tapmayacaqsan. (Brauzerdə: Dev
 pytest -q
 ```
 
-68 test: şifrələmə/açma, hissə sərhədləri, dəyişdirilmə, kəsilmə, yerdəyişmə, imza, MITM, replay, rele
+74 test: şifrələmə/açma, hissə sərhədləri, dəyişdirilmə, kəsilmə, yerdəyişmə, imza, MITM, replay, rele
 üzərindən uçdan-uca chat və s.
 
 ## Struktur

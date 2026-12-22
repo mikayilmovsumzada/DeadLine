@@ -11,7 +11,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { b64decode, b64encode, checkCard, concat } from "./card.ts";
 
-const RELAY_CONTEXT = new TextEncoder().encode("pyencrypt-relay-v1|");
+const RELAY_CONTEXT = new TextEncoder().encode("pyencrypt-relay-v2|"); // imza server ünvanını da əhatə edir
+const RELAY_CONTEXT_V1 = new TextEncoder().encode("pyencrypt-relay-v1|"); // köhnə masaüstü klientlər
 const MAX_FRAME = 64 * 1024;
 const AUTH_TIMEOUT_MS = 10_000;
 const IDLE_MS = 70_000; // 20 san.-lik pinglərdən 3-ü gəlməsə bağlantı ölü sayılır
@@ -29,6 +30,7 @@ interface Attachment {
 	id: string | null; // giriş edəndən sonra relay_id
 	nonce: string;
 	ip: string;
+	host: string;
 	t: number;
 }
 
@@ -132,7 +134,8 @@ export class Relay extends DurableObject {
 		const [client, server] = Object.values(pair);
 		this.ctx.acceptWebSocket(server);
 		const nonce = b64encode(crypto.getRandomValues(new Uint8Array(32)));
-		server.serializeAttachment({ id: null, nonce, ip, t: Date.now() } satisfies Attachment);
+		const host = new URL(request.url).host;
+		server.serializeAttachment({ id: null, nonce, ip, host, t: Date.now() } satisfies Attachment);
 		send(server, { type: "challenge", nonce });
 		await this.ensureAlarm(AUTH_TIMEOUT_MS + 500);
 		return new Response(null, { status: 101, webSocket: client });
@@ -191,7 +194,11 @@ export class Relay extends DurableObject {
 			if (msg.type !== "auth") throw new Error();
 			const card = await checkCard(msg.card);
 			const sig = b64decode(msg.sig);
-			const ok = await crypto.subtle.verify("Ed25519", card.ed, sig, concat(RELAY_CONTEXT, b64decode(a.nonce)));
+			const nonce = b64decode(a.nonce);
+			const bound = concat(RELAY_CONTEXT, new TextEncoder().encode(`${a.host}|`), nonce);
+			const ok =
+				(await crypto.subtle.verify("Ed25519", card.ed, sig, bound)) ||
+				(await crypto.subtle.verify("Ed25519", card.ed, sig, concat(RELAY_CONTEXT_V1, nonce)));
 			if (!ok) throw new Error();
 			id = card.id;
 		} catch {

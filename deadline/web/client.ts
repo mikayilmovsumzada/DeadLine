@@ -210,7 +210,7 @@ export class ChatClient {
 		}
 		if (!this.authed) {
 			if (msg.type === "challenge") {
-				const sig = await signRelayChallenge(this.me, unb64(msg.nonce, 32));
+				const sig = await signRelayChallenge(this.me, new URL(this.url).host, unb64(msg.nonce, 32));
 				ws.send(JSON.stringify({ type: "auth", card: this.me.contact.card, sig }));
 			} else if (msg.type === "welcome") {
 				if (msg.id !== this.me.contact.id) {
